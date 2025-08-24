@@ -1,63 +1,53 @@
+import requests
 import streamlit as st
+import io
 from yt_dlp import YoutubeDL
-import os
-import time
 
-st.title("📥 Video Downloader (YouTube, Facebook, Dailymotion, etc.)")
+st.title("📥 Video Downloader with Progress")
 
-# (1) User se video URL input
-url = st.text_input("Enter Video URL:")
+url = st.text_input("Enter video URL:")
 
-# (2) Agar user "Download" button dabaye
 if st.button("Download"):
     if url:
         try:
-            st.write("⏳ Fetching video info...")
-
-            # (3) yt_dlp options set karna
             ydl_opts = {
-                "format": "best",  # Best quality video + audio
-                "outtmpl": "temp_video.%(ext)s",  # (4) temp file banegi server pe
-                "quiet": True
+                "format": "best",
+                "quiet": True,
+                "http_headers": {
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+                }
             }
-
-            # (5) Video info extract karna (download nahi karna abhi)
             with YoutubeDL(ydl_opts) as ydl:
                 info = ydl.extract_info(url, download=False)
-                title = info.get("title", "video")
-                thumbnail = info.get("thumbnail")
-                ext = info.get("ext", "mp4")
+                video_url = info["url"]
 
-            # (6) Thumbnail aur title show karna
-            if thumbnail:
-                st.image(thumbnail, width=300)
-            st.write(f"**Title:** {title}")
+            st.image(info.get("thumbnail"), width=300)
+            st.write(f"**Title:** {info['title']}")
 
-            st.write("⏳ Downloading video... Please wait")
+            # Streaming download with progress
+            response = requests.get(video_url, stream=True)
+            total_size = int(response.headers.get("content-length", 0))
+            video_bytes = io.BytesIO()
+            progress = st.progress(0)
+            downloaded = 0
 
-            # (7) Ab video download karega server ke disk pe
-            with YoutubeDL(ydl_opts) as ydl:
-                ydl.download([url])
+            for chunk in response.iter_content(chunk_size=1024 * 256):
+                if chunk:
+                    video_bytes.write(chunk)
+                    downloaded += len(chunk)
+                    if total_size > 0:
+                        percent = int(downloaded * 100 / total_size)
+                        progress.progress(min(percent, 100))
 
-            file_path = f"temp_video.{ext}"
+            video_bytes.seek(0)
 
-            # (8) Agar file mil gayi to user ko download button do
-            if os.path.exists(file_path):
-                with open(file_path, "rb") as f:
-                    st.download_button(
-                        label="⬇️ Download Video",
-                        data=f,
-                        file_name=f"{title}.{ext}",
-                        mime="video/mp4"
-                    )
-                st.success("✅ Download ready!")
-
-                # (9) Auto delete ka option: thoda delay ke baad delete
-                time.sleep(20)  # 5 sec baad delete
-                os.remove(file_path)
+            st.download_button(
+                label="⬇️ Download Video",
+                data=video_bytes,
+                file_name=f"{info['title']}.mp4",
+                mime="video/mp4"
+            )
+            st.success("✅ Download Completed!")
 
         except Exception as e:
             st.error(f"❌ Error: {str(e)}")
-
-    else:
-        st.warning("⚠️ Please enter a valid video link.")
